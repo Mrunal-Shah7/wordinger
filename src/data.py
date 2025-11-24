@@ -3,41 +3,39 @@ import os
 import random
 from PIL import Image
 import torch
-from torch.utils.data import Dataset, DataLoader
+from torch.utils.data import Dataset
 import torchvision.transforms as T
 
 class WordDataset(Dataset):
     """
-    Expects:
-      - image_folder/
-          img1.png
-          img2.png
-      - labels.txt with lines:  <filename> <transcription>
-    All images are resized to (32,128) and converted to grayscale.
+    Loads words + labels.
+    Images are resized to (32, 320).
     """
-    def __init__(self, image_folder, labels_path, charset, img_size=(32,128), transform=None):
+    def __init__(self, image_folder, labels_path, charset, img_size=(32,512), transform=None):
         self.image_folder = image_folder
         self.img_h, self.img_w = img_size
-        self.transform = transform
         self.charset = charset
         self.char2idx = {c:i for i,c in enumerate(self.charset)}
+
         self.samples = []
-        with open(labels_path, 'r', encoding='utf-8') as f:
+        with open(labels_path, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if not line: continue
-                parts = line.split(maxsplit=1)
-                if len(parts) != 2: continue
-                filename, text = parts
-                path = os.path.join(image_folder, filename)
+                name, text = line.split(maxsplit=1)
+                path = os.path.join(image_folder, name)
                 if os.path.exists(path):
                     self.samples.append((path, text))
+
+        # Default transforms
         if transform is None:
             self.transform = T.Compose([
                 T.Grayscale(num_output_channels=1),
                 T.Resize((self.img_h, self.img_w)),
-                T.ToTensor(),  # -> [0,1], shape (1,H,W)
+                T.ToTensor(),
             ])
+        else:
+            self.transform = transform
 
     def __len__(self):
         return len(self.samples)
@@ -46,38 +44,43 @@ class WordDataset(Dataset):
         return [self.char2idx[c] for c in text if c in self.char2idx]
 
     def __getitem__(self, idx):
-        while True:  # keep retrying until a valid sample is returned
-            path, text = self.samples[idx]
+        path, text = self.samples[idx]
 
-            try:
-                img = Image.open(path).convert('L')
-            except Exception as e:
-                print(f"[WARNING] Skipping corrupted image: {path}")
-                # choose another random index
-                idx = random.randint(0, len(self.samples) - 1)
-                continue
+        # Load image robustly
+        try:
+            img = Image.open(path).convert("L")
+        except:
+            # skip corrupted images
+            new_idx = random.randint(0, len(self.samples) - 1)
+            return self.__getitem__(new_idx)
 
-            img = self.transform(img)
-            labels = torch.tensor(self.text_to_labels(text), dtype=torch.long)
-            return img, labels, text
+        img = self.transform(img)
+        labels = torch.tensor(self.text_to_labels(text), dtype=torch.long)
+
+        return img, labels, text
 
 
 def collate_fn(batch):
     """
-    Very simple collate: stack images (assumed fixed size), concat labels for CTC
     Returns:
-      images: (B,1,H,W)
-      targets: 1D tensor of concatenated labels
-      target_lengths: tensor of each label length
-      texts: list of original strings
+      images: B×1×32×320
+      targets: concatenated labels
+      target_lengths: (B,)
+      texts: list of ground-truth strings
     """
-    imgs = [item[0] for item in batch]
-    labels = [item[1] for item in batch]
-    texts = [item[2] for item in batch]
-    images = torch.stack(imgs, dim=0)
-    target_lengths = torch.tensor([len(l) for l in labels], dtype=torch.long)
-    if len(labels) > 0:
-        targets = torch.cat(labels).to(torch.long)
-    else:
-        targets = torch.tensor([], dtype=torch.long)
+    images = []
+    targets = []
+    target_lengths = []
+    texts = []
+
+    for img, label, text in batch:
+        images.append(img)
+        targets.append(label)
+        target_lengths.append(len(label))
+        texts.append(text)
+
+    images = torch.stack(images, 0)
+    targets = torch.cat(targets, 0)
+    target_lengths = torch.tensor(target_lengths, dtype=torch.long)
+
     return images, targets, target_lengths, texts

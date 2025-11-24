@@ -44,30 +44,42 @@ def cer(pred, truth):
     return ed / len(truth)
 
 def wer(pred, truth):
-    # Tokenize into word lists
-    pred_words = pred.strip().split()
-    truth_words = truth.strip().split()
+    pred = pred.strip()
+    truth = truth.strip()
 
-    # Edge cases
-    if len(truth_words) == 0:
-        return 1.0 if len(pred_words) > 0 else 0.0
+    # If both empty:
+    if not truth and not pred:
+        return 0.0
 
-    # Compute Levenshtein distance using word-level comparison
-    dp = [[0] * (len(truth_words) + 1) for _ in range(len(pred_words) + 1)]
+    # If truth empty but prediction not empty:
+    if not truth and pred:
+        return 1.0
 
-    for i in range(len(pred_words) + 1):
+    # Tokenize into word lists (each sample has 1 word)
+    pred_words = pred.split()
+    truth_words = truth.split()
+
+    # Compute Levenshtein distance on words
+    m = len(pred_words)
+    n = len(truth_words)
+
+    # DP matrix
+    dp = [[0] * (n + 1) for _ in range(m + 1)]
+
+    for i in range(m + 1):
         dp[i][0] = i
-    for j in range(len(truth_words) + 1):
+    for j in range(n + 1):
         dp[0][j] = j
 
-    for i in range(1, len(pred_words) + 1):
-        for j in range(1, len(truth_words) + 1):
-            cost = 0 if pred_words[i-1] == truth_words[j-1] else 1
+    for i in range(1, m + 1):
+        for j in range(1, n + 1):
+            cost = 0 if pred_words[i - 1] == truth_words[j - 1] else 1
             dp[i][j] = min(
-                dp[i-1][j] + 1,      
-                dp[i][j-1] + 1,      
-                dp[i-1][j-1] + cost  
+                dp[i - 1][j] + 1,      # deletion
+                dp[i][j - 1] + 1,      # insertion
+                dp[i - 1][j - 1] + cost  # substitution
             )
 
-    return dp[-1][-1] / len(truth_words)
+    return dp[m][n] / max(1, n)
+
 

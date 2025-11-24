@@ -5,7 +5,8 @@ import torch
 from torch.utils.data import DataLoader
 
 from data import WordDataset, collate_fn
-from model import SimpleCRNN
+#from model import SimpleCRNN
+from model_resnet_crnn import ResNetCRNN
 from utils import greedy_ctc_decode, cer, wer
 
 # -------------------------------------------------------
@@ -40,7 +41,8 @@ def test():
     print(f"Test samples: {len(test_ds)}")
 
     # Load model
-    model = SimpleCRNN(num_classes=num_classes).to(device)
+    #model = SimpleCRNN(num_classes=num_classes).to(device)
+    model = ResNetCRNN(num_classes=num_classes).to(device)
     ckpt_path = os.path.join(CHECKPOINT_DIR, "best.pth")
 
     if not os.path.exists(ckpt_path):
